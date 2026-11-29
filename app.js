@@ -270,23 +270,23 @@
       actionDateInput.value = entry.date;
       actionTimeInput.value = entry.time;
       actionDialogSubmit.textContent = "Перенести";
-    } else     if (action === \"repeat\") {
-      actionDialogTitle.textContent = \"Повторение\";
-      actionDialogDesc.textContent = \"Период и количество.\";
-      actionRepeatWrap.classList.remove(\"hidden\");
-      actionRepeatUnitInput.value = entry.recurrence || \"weekly\";
-      actionRepeatInput.value = entry.repeatTotal === \"\" || entry.repeatTotal == null ? \"\" : String(entry.repeatTotal);
-      actionDialogSubmit.textContent = \"Сохранить\";
-    } else if (action === \"dayComment\") {
-      actionDialogTitle.textContent = \"Комментарий ко дню\";
-      actionDialogDesc.textContent = \"Комментарий будет виден на всех устройствах.\";
-      if (actionCommentWrap) actionCommentWrap.classList.remove('hidden');
+    } else if (action === "repeat") {
+      actionDialogTitle.textContent = "Повторение";
+      actionDialogDesc.textContent = "Период и количество.";
+      actionRepeatWrap.classList.remove("hidden");
+      actionRepeatUnitInput.value = entry.recurrence || "weekly";
+      actionRepeatInput.value = entry.repeatTotal === "" || entry.repeatTotal == null ? "" : String(entry.repeatTotal);
+      actionDialogSubmit.textContent = "Сохранить";
+    } else if (action === "dayComment") {
+      actionDialogTitle.textContent = "Комментарий ко дню";
+      actionDialogDesc.textContent = "Комментарий будет виден на всех устройствах.";
+      if (actionCommentWrap) actionCommentWrap.classList.remove("hidden");
       actionCommentInput.value = getDayMeta(entry.date).comment || "";
-      actionDialogSubmit.textContent = \"Сохранить\";
+      actionDialogSubmit.textContent = "Сохранить";
     }
 
-    actionDialog.classList.remove(\"hidden\");
-    let focusEl = action === \"move\" ? actionDateInput : action === \"repeat\" ? actionRepeatInput : action === \"dayComment\" ? actionCommentInput : actionDialogSubmit;
+    actionDialog.classList.remove("hidden");
+    let focusEl = action === "move" ? actionDateInput : action === "repeat" ? actionRepeatInput : action === "dayComment" ? actionCommentInput : actionDialogSubmit;
     setTimeout(() => focusEl && focusEl.focus(), 0);
   }
   function closeActionDialog() {
