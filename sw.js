@@ -1,10 +1,10 @@
-﻿/* Simple app-shell service worker for offline UI. Data sync is handled by app.js. */
-const CACHE_NAME = 'schedule-app-v44';
+/* Simple app-shell service worker for offline UI. Data sync is handled by app.js. */
+const CACHE_NAME = 'schedule-app-v45';
 const SHELL = [
   './',
   './index.html',
   './styles.css',
-  './app.js?v=43',
+  './app.js?v=45',
   './manifest.webmanifest',
   './icon.svg',
 ];
@@ -53,4 +53,3 @@ self.addEventListener('fetch', (event) => {
     })
   );
 });
-
