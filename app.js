@@ -56,10 +56,13 @@
   const actionScopeWrap = document.getElementById('actionScopeWrap');
   const actionDateWrap = document.getElementById('actionDateWrap');
   const actionRepeatWrap = document.getElementById('actionRepeatWrap');
+  const actionCommentWrap = document.getElementById('actionCommentWrap');
   const actionDateInput = document.getElementById('actionDateInput');
   const actionTimeInput = document.getElementById('actionTimeInput');
   const actionRepeatInput = document.getElementById('actionRepeatInput');
   const actionRepeatUnitInput = document.getElementById('actionRepeatUnitInput');
+  const actionCommentWrap = document.getElementById('actionCommentWrap');
+  const actionCommentInput = document.getElementById('actionCommentInput');
 
   init();
 
@@ -204,10 +207,7 @@
   function onScheduleClick(ev) {
     const commentBtn = ev.target.closest('button[data-day-comment]');
     if (commentBtn) {
-      const date = commentBtn.dataset.dayComment;
-      const metaDay = getDayMeta(date);
-      const text = prompt('Комментарий ко дню:', metaDay.comment || '');
-      if (text !== null) { setDayMeta(date, { comment: text.trim() }); render(); }
+      openActionDialog('dayComment', { date: commentBtn.dataset.dayComment });
       return;
     }
     const btn = ev.target.closest("button[data-action]");
@@ -271,17 +271,23 @@
       actionDateInput.value = entry.date;
       actionTimeInput.value = entry.time;
       actionDialogSubmit.textContent = "Перенести";
-    } else if (action === "repeat") {
-      actionDialogTitle.textContent = "Повторение";
-      actionDialogDesc.textContent = "Период и количество.";
-      actionRepeatWrap.classList.remove("hidden");
-      actionRepeatUnitInput.value = entry.recurrence || "weekly";
-      actionRepeatInput.value = entry.repeatTotal === "" || entry.repeatTotal == null ? "" : String(entry.repeatTotal);
-      actionDialogSubmit.textContent = "Сохранить";
+    } else     if (action === \"repeat\") {
+      actionDialogTitle.textContent = \"Повторение\";
+      actionDialogDesc.textContent = \"Период и количество.\";
+      actionRepeatWrap.classList.remove(\"hidden\");
+      actionRepeatUnitInput.value = entry.recurrence || \"weekly\";
+      actionRepeatInput.value = entry.repeatTotal === \"\" || entry.repeatTotal == null ? \"\" : String(entry.repeatTotal);
+      actionDialogSubmit.textContent = \"Сохранить\";
+    } else if (action === \"dayComment\") {
+      actionDialogTitle.textContent = \"Комментарий ко дню\";
+      actionDialogDesc.textContent = \"Комментарий будет виден на всех устройствах.\";
+      if (actionCommentWrap) actionCommentWrap.classList.remove('hidden');
+      actionCommentInput.value = getDayMeta(entry.date).comment || "";
+      actionDialogSubmit.textContent = \"Сохранить\";
     }
 
-    actionDialog.classList.remove("hidden");
-    const focusEl = action === "move" ? actionDateInput : action === "repeat" ? actionRepeatInput : actionDialogSubmit;
+    actionDialog.classList.remove(\"hidden\");
+    let focusEl = action === \"move\" ? actionDateInput : action === \"repeat\" ? actionRepeatInput : action === \"dayComment\" ? actionCommentInput : actionDialogSubmit;
     setTimeout(() => focusEl && focusEl.focus(), 0);
   }
   function closeActionDialog() {
@@ -298,7 +304,12 @@
   async function onActionDialogSubmit(ev) {
     ev.preventDefault();
     if (!actionDialogState) return;
-    const { action, id } = actionDialogState;
+    const { action, id, date } = actionDialogState;
+    if (action === "dayComment") {
+      if (date) { setDayMeta(date, { comment: String(actionCommentInput.value || "").trim() }); render(); showToast("Комментарий сохранён."); }
+      closeActionDialog();
+      return;
+    }
     const entry = entries.find((e) => e.id === id && !e.deleted);
     if (!entry) { closeActionDialog(); return; }
     const scope = isSeriesEntry(entry) ? getDialogScope() : "single";
