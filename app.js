@@ -120,8 +120,9 @@
     persist();
   }
 
+  function isDayCommentEntry(e) { return String(e && e.id || '').startsWith('daycomment_'); }
   function isValidEntry(e) {
-    return e && typeof e === 'object' && typeof e.id === 'string' && typeof e.date === 'string' && typeof e.time === 'string';
+    return e && typeof e === 'object' && typeof e.id === 'string' && typeof e.date === 'string' && (typeof e.time === 'string' || isDayCommentEntry(e));
   }
 
   function normalizeEntry(e) {
@@ -597,13 +598,27 @@
     const cur = authorInput.value.trim(); if (cur) names.add(cur);
     authorList.innerHTML = Array.from(names).sort((a,b)=>a.localeCompare(b,'ru')).map(n=>`<option value="${escapeAttr(n)}"></option>`).join('');
   }
+  function getDayComment(date) { const e = entries.find(x => isDayCommentEntry(x) && x.date === date && !x.deleted); return e ? String(e.info || '') : ''; }
   function getDayMeta(date) {
     const m = dayMeta[date];
-    return { comment: String(m?.comment || ''), filterAuthor: String(m?.filterAuthor || '') };
+    return { comment: getDayComment(date), filterAuthor: String(m?.filterAuthor || '') };
   }
   function setDayMeta(date, patch) {
-    dayMeta[date] = { ...getDayMeta(date), ...patch };
-    if (!dayMeta[date].comment && !dayMeta[date].filterAuthor) delete dayMeta[date];
+    const cur = getDayMeta(date);
+    const next = { ...cur, ...patch };
+    if (Object.prototype.hasOwnProperty.call(patch, 'comment')) {
+      const id = 'daycomment_' + date;
+      const now = new Date().toISOString();
+      const text = String(next.comment || '').trim();
+      const existing = entries.find(e => e.id === id);
+      const base = { id, date, time: '00:00', info: text, type: 'task', color: '#94a3b8', updatedAt: now, deleted: !text, sourceDevice: '', syncStatus: 'pending', lastError: '', status: 'active', seriesId: '', recurrence: '', repeatTotal: '', repeatRemaining: '', movedToId: '' };
+      const norm = normalizeEntry(base);
+      if (existing) Object.assign(existing, norm); else entries.push(norm);
+      enqueue({ op: 'upsert', id: norm.id, entry: exportEntry(norm), updatedAt: now });
+      syncNow({ silent: true });
+    }
+    dayMeta[date] = { filterAuthor: String(next.filterAuthor || '') };
+    if (!dayMeta[date].filterAuthor) delete dayMeta[date];
     persist();
   }
   function authorNamesForDate(date) {
