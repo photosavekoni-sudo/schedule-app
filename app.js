@@ -37,7 +37,8 @@
 
   let entries = loadJSON(STORAGE_KEY, []);
   let outbox = loadJSON(OUTBOX_KEY, []);
-  let settings = loadJSON(SETTINGS_KEY, { deviceName: '' });
+  let settings = loadJSON(SETTINGS_KEY, { deviceName: '', authorColor: '#94a3b8', authorColors: {} });
+  let dayMeta = loadJSON('schedule.daymeta.v1', {});
   let meta = loadJSON(META_KEY, { lastSyncAt: '' });
   let syncing = false;
   let toastTimer;
@@ -90,7 +91,9 @@
       });
     });
     searchInput.addEventListener('input', render);
-    authorInput.addEventListener('change', () => { settings.deviceName = authorInput.value.trim(); persist(); });
+    authorInput.addEventListener('input', () => { syncAuthorColorFromName(); });
+    authorInput.addEventListener('change', () => { settings.deviceName = authorInput.value.trim(); rememberAuthor(settings.deviceName, authorColorInput.value); persist(); refreshAuthorDatalist(); render(); });
+    authorColorInput.addEventListener('input', () => { settings.authorColor = normalizeColor(authorColorInput.value) || '#94a3b8'; rememberAuthor(authorInput.value.trim(), settings.authorColor); persist(); refreshAuthorDatalist(); render(); });
     syncBtn.addEventListener('click', () => syncNow());
     actionDialogClose.addEventListener('click', closeActionDialog);
     actionDialogCancel.addEventListener('click', closeActionDialog);
@@ -99,6 +102,7 @@
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && actionDialogState) closeActionDialog(); });
     scheduleList.addEventListener('click', onScheduleClick);
     scheduleList.addEventListener('scroll', saveScheduleScroll, { passive: true });
+    scheduleList.addEventListener('change', (e) => { const sel = e.target.closest('[data-day-filter]'); if (sel) { setDayMeta(sel.dataset.dayFilter, { filterAuthor: sel.value }); render(); } });
   }
 
   function normalizeState() {
@@ -168,6 +172,9 @@
     const now = new Date().toISOString();
     const existingId = entryId.value;
     settings.deviceName = authorInput.value.trim();
+    settings.authorColor = normalizeColor(authorColorInput.value) || '#94a3b8';
+    rememberAuthor(settings.deviceName, settings.authorColor);
+    refreshAuthorDatalist();
     const device = (settings.deviceName || '').trim();
 
     if (existingId) {
@@ -191,6 +198,14 @@
   }
 
   function onScheduleClick(ev) {
+    const commentBtn = ev.target.closest('button[data-day-comment]');
+    if (commentBtn) {
+      const date = commentBtn.dataset.dayComment;
+      const metaDay = getDayMeta(date);
+      const text = prompt('Комментарий ко дню:', metaDay.comment || '');
+      if (text !== null) { setDayMeta(date, { comment: text.trim() }); render(); }
+      return;
+    }
     const btn = ev.target.closest("button[data-action]");
     if (!btn) return;
     const id = btn.getAttribute("data-id");
@@ -494,23 +509,38 @@
 
     const groups = groupByDate(visible);
     for (const [date, items] of groups) {
+      const metaDay = getDayMeta(date);
+      const names = authorNamesForDate(date);
+      const filtered = metaDay.filterAuthor ? items.filter(e => e.sourceDevice === metaDay.filterAuthor) : items;
+
       const section = document.createElement('section');
       section.className = 'day-group';
       section.dataset.date = date;
 
       const header = document.createElement('div');
       header.className = 'day-header';
+      const filterOpts = ['<option value="">Все имена</option>'].concat(names.map(n => `<option value="${escapeAttr(n)}" ${n===metaDay.filterAuthor?'selected':''}>${escapeHTML(n)}</option>`)).join('');
       header.innerHTML = `
         <div class="day-date">${escapeHTML(formatDate(date))}</div>
         <div class="day-weekday">${escapeHTML(weekdayLabel(date))}</div>
-        <div class="day-count">${items.length} ${plural(items.length, 'запись', 'записи', 'записей')}</div>
+        <div class="day-count">${filtered.length}/${items.length}</div>
+        <div class="day-tools">
+          <select class="day-filter" data-day-filter="${escapeAttr(date)}" aria-label="Фильтр по имени для дня">${filterOpts}</select>
+          <button class="day-tool-btn" type="button" data-day-comment="${escapeAttr(date)}" title="Комментарий к дню" aria-label="Комментарий к дню">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H7l-3 3V4zm2 2v9.17L6.17 14H18V6H6zm2 2h8v2H8V8zm0 4h6v2H8v-2z"/></svg>
+          </button>
+        </div>
       `;
+
+      const comment = document.createElement('div');
+      comment.className = 'day-comment' + (metaDay.comment ? '' : ' hidden');
+      comment.textContent = metaDay.comment;
 
       const list = document.createElement('ul');
       list.className = 'entry-list';
-      for (const entry of items) list.appendChild(renderEntry(entry));
+      for (const entry of filtered) list.appendChild(renderEntry(entry));
 
-      section.append(header, list);
+      section.append(header, comment, list);
       scheduleList.appendChild(section);
     }
 
@@ -541,13 +571,51 @@
     } catch {}
   }
 
+  function rememberAuthor(name, color) {
+    const n = String(name || '').trim();
+    if (!n) return;
+    const c = normalizeColor(color) || normalizeColor(settings.authorColors[n]) || '#94a3b8';
+    settings.authorColors[n] = c;
+  }
+  function syncAuthorColorFromName() {
+    const n = authorInput.value.trim();
+    if (n && settings.authorColors[n]) authorColorInput.value = normalizeColor(settings.authorColors[n]) || authorColorInput.value;
+  }
+  function getAuthorColor(name) {
+    const n = String(name || '').trim();
+    if (!n) return '';
+    return normalizeColor(settings.authorColors[n]) || '';
+  }
+  function refreshAuthorDatalist() {
+    const names = new Set(Object.keys(settings.authorColors || {}));
+    for (const e of entries) if (e.sourceDevice && !isAutoDeviceLabel(e.sourceDevice)) names.add(e.sourceDevice);
+    const cur = authorInput.value.trim(); if (cur) names.add(cur);
+    authorList.innerHTML = Array.from(names).sort((a,b)=>a.localeCompare(b,'ru')).map(n=>`<option value="${escapeAttr(n)}"></option>`).join('');
+  }
+  function getDayMeta(date) {
+    const m = dayMeta[date];
+    return { comment: String(m?.comment || ''), filterAuthor: String(m?.filterAuthor || '') };
+  }
+  function setDayMeta(date, patch) {
+    dayMeta[date] = { ...getDayMeta(date), ...patch };
+    if (!dayMeta[date].comment && !dayMeta[date].filterAuthor) delete dayMeta[date];
+    persist();
+  }
+  function authorNamesForDate(date) {
+    const set = new Set();
+    for (const e of entries) if (!e.deleted && e.date === date && e.sourceDevice && !isAutoDeviceLabel(e.sourceDevice)) set.add(e.sourceDevice);
+    return Array.from(set).sort((a,b)=>a.localeCompare(b,'ru'));
+  }
+
   function renderEntry(entry) {
     const li = document.createElement("li");
     const color = normalizeColor(entry.color) || defaultColorFor(entry.type);
     const pending = entry.syncStatus === "pending";
     const error = entry.syncStatus === "error";
     const status = entry.status || "active";
+    const aColor = getAuthorColor(entry.sourceDevice);
     li.className = "entry-row" + (status !== "active" ? " entry-row-inactive" : "");
+    if (aColor) { li.dataset.authorColor = aColor; li.style.setProperty('--author-border', aColor); }
     const statusBadge = status === "cancelled"
       ? '<span class="badge badge-cancelled">Отмена</span>'
       : status === "moved"

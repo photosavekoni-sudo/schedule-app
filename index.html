@@ -38,10 +38,17 @@
         <form id="entryForm" class="entry-form" novalidate>
           <input id="entryId" type="hidden">
 
-          <label class="field field-wide">
-            <span>Ваше имя</span>
-            <input id="authorInput" name="author" type="text" autocomplete="name">
-          </label>
+                    <div class="field field-wide author-field">
+            <label class="author-name-wrap" for="authorInput">
+              <span>Имя</span>
+              <input id="authorInput" name="author" type="text" autocomplete="off" list="authorList">
+            </label>
+            <label class="author-color-wrap" for="authorColorInput">
+              <span>Цвет</span>
+              <input id="authorColorInput" name="authorColor" type="color" value="#94a3b8" aria-label="Цвет имени">
+            </label>
+            <datalist id="authorList"></datalist>
+          </div>
 
           <label class="field">
             <span>Дата</span>
@@ -172,6 +179,6 @@
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="app.js?v=36" defer></script>
+  <script src="app.js?v=37" defer></script>
 </body>
 </html>
