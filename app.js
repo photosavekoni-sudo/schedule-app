@@ -250,9 +250,9 @@
   }
 
   function openActionDialog(action, entry) {
-    actionDialogState = { action, id: entry.id };
+    actionDialogState = { action, id: entry?.id || '', date: entry?.date || '' };
     actionDialogForm.reset();
-    actionScopeWrap.classList.toggle("hidden", !isSeriesEntry(entry));
+    actionScopeWrap.classList.toggle("hidden", action === "dayComment" || !isSeriesEntry(entry));
     actionDateWrap.classList.add("hidden");
     actionRepeatWrap.classList.add("hidden");
     actionDialogSubmit.textContent = "Ок";
