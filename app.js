@@ -9,7 +9,7 @@
 
   const TYPE_CONFIG = {
     training: { label: 'Тренировка', color: '#1f6feb' },
-    event: { label: 'Событие', color: '#8a3ffc' },
+    event: { label: 'Мероприятие', color: '#8a3ffc' },
     task: { label: 'Задача', color: '#d92d20' },
     photoshoot: { label: 'Фотосессия', color: '#0d9488' },
     walk: { label: 'Прогулка', color: '#ca8a04' },
@@ -263,7 +263,7 @@
     if (action === "cancel") {
       actionDialogTitle.textContent = "Отмена";
       actionDialogDesc.textContent = "Пометить запись как отменённую.";
-      actionDialogSubmit.textContent = "Отменить";
+      actionDialogSubmit.textContent = entry.status === "cancelled" ? "Восстановить" : "Отменить";
     } else if (action === "move") {
       actionDialogTitle.textContent = "Перенос";
       actionDialogDesc.textContent = "Новая дата и время.";
@@ -305,8 +305,11 @@
     const now = new Date().toISOString();
 
     if (action === "cancel") {
-      applyStatusChange(entry, "cancelled", { now, scope });
-      showToast(scope === "future" ? "Запись и последующие отменены." : "Запись отменена.");
+      const nextStatus = entry.status === "cancelled" ? "active" : "cancelled";
+      applyStatusChange(entry, nextStatus, { now, scope });
+      showToast(nextStatus === "active"
+        ? (scope === "future" ? "Отмена снята с записи и последующих." : "Отмена снята с записи.")
+        : (scope === "future" ? "Запись и последующие отменены." : "Запись отменена."));
       actionDialogState = null; actionDialog.classList.add("hidden");
       return;
     }
@@ -664,7 +667,7 @@
         <button class="icon-btn" type="button" data-action="edit" data-id="${escapeAttr(entry.id)}" aria-label="Редактировать" title="Редактировать">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm2.92 2.83H5v-.92l9.06-9.06.92.92L5.92 20.08zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
         </button>
-        <button class="icon-btn" type="button" data-action="cancel" data-id="${escapeAttr(entry.id)}" aria-label="Отменить" title="Отмена">
+        <button class="icon-btn" type="button" data-action="cancel" data-id="${escapeAttr(entry.id)}" aria-label="${status === "cancelled" ? "Восстановить" : "Отменить"}" title="${status === "cancelled" ? "Восстановить" : "Отмена"}">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm3.54-10.12L13.41 12l2.13 2.12-1.42 1.42L12 13.41l-2.12 2.13-1.42-1.42L10.59 12 8.46 9.88l1.42-1.42L12 10.59l2.12-2.13 1.42 1.42z"/></svg>
         </button>
         <button class="icon-btn" type="button" data-action="move" data-id="${escapeAttr(entry.id)}" aria-label="Перенести" title="Перенос">
