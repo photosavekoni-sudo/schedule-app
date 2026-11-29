@@ -61,7 +61,6 @@
   const actionTimeInput = document.getElementById('actionTimeInput');
   const actionRepeatInput = document.getElementById('actionRepeatInput');
   const actionRepeatUnitInput = document.getElementById('actionRepeatUnitInput');
-  const actionCommentWrap = document.getElementById('actionCommentWrap');
   const actionCommentInput = document.getElementById('actionCommentInput');
 
   init();
