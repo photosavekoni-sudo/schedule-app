@@ -108,9 +108,12 @@
   function normalizeState() {
     if (!Array.isArray(entries)) entries = [];
     if (!Array.isArray(outbox)) outbox = [];
-    if (!settings || typeof settings !== 'object') settings = { deviceName: '' };
+    if (!settings || typeof settings !== 'object') settings = {};
     if (typeof settings.deviceName !== 'string') settings.deviceName = '';
+    if (typeof settings.authorColor !== 'string') settings.authorColor = '#94a3b8';
+    if (!settings.authorColors || typeof settings.authorColors !== 'object') settings.authorColors = {};
     if (!meta || typeof meta !== 'object') meta = { lastSyncAt: '' };
+    if (!dayMeta || typeof dayMeta !== 'object') dayMeta = {};
     entries = entries.filter(isValidEntry).map(normalizeEntry);
     outbox = outbox.filter((op) => op && typeof op.id === 'string' && op.entry);
     dedupeEntries();
@@ -508,10 +511,11 @@
     }
 
     const groups = groupByDate(visible);
-    for (const [date, items] of groups) {
+    for (const [date, allItems] of groups) {
+      const items = allItems.filter(e => !isDayCommentEntry(e));
       const metaDay = getDayMeta(date);
       const names = authorNamesForDate(date);
-      const filtered = metaDay.filterAuthor ? items.filter(e => e.sourceDevice === metaDay.filterAuthor) : items;
+      const filtered = (metaDay.filterAuthor ? items.filter(e => e.sourceDevice === metaDay.filterAuthor) : items).filter(e=>!isDayCommentEntry(e));
 
       const section = document.createElement('section');
       section.className = 'day-group';
@@ -574,6 +578,7 @@
   function rememberAuthor(name, color) {
     const n = String(name || '').trim();
     if (!n) return;
+    settings.authorColors = settings.authorColors && typeof settings.authorColors==='object' ? settings.authorColors : {};
     const c = normalizeColor(color) || normalizeColor(settings.authorColors[n]) || '#94a3b8';
     settings.authorColors[n] = c;
   }
@@ -584,7 +589,7 @@
   function getAuthorColor(name) {
     const n = String(name || '').trim();
     if (!n) return '';
-    return normalizeColor(settings.authorColors[n]) || '';
+    return normalizeColor((settings.authorColors||{})[n]) || '';
   }
   function refreshAuthorDatalist() {
     const names = new Set(Object.keys(settings.authorColors || {}));
