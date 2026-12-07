@@ -32,6 +32,13 @@
   const syncStatus = $('syncStatus');
   const syncBtn = $('syncBtn');
   const toastEl = $('toast');
+  const authorInput = $('authorInput');
+  const authorColorInput = $('authorColorInput');
+  const authorList = $('authorList');
+  const panelSchedule = $('panelSchedule');
+  const panelEntry = $('panelEntry');
+  const tabButtons = Array.from(document.querySelectorAll('.tab-btn'));
+  const todayBtn = $('todayBtn');
 
   const API_URL = 'https://script.google.com/macros/s/AKfycbyx04sF3QiaBgEQ0x-XPgyI5IbFS01EAUVCBvOqxcxxXwoW6cRZorzs9A_WG2puOhUg/exec';
 
@@ -45,6 +52,9 @@
   let actionDialogState = null;
   const SCROLL_KEY = 'schedule.scroll.v1';
   let restoredInitialScroll = false;
+  const WORK_START = 9;
+  const WORK_END = 21;
+  let activeTab = 'schedule';
   
   const actionDialog = document.getElementById('actionDialog');
   const actionDialogForm = document.getElementById('actionDialogForm');
@@ -69,6 +79,10 @@
     normalizeState();
     bindEvents();
     setDefaultDateTime();
+    if (settings.deviceName) authorInput.value = settings.deviceName;
+    authorColorInput.value = normalizeColor(settings.authorColor) || '#94a3b8';
+    refreshAuthorDatalist();
+    setActiveTab('schedule', { skipScroll: true });
     updateNetStatus();
     ensureAutoRecurrences();
     render();
@@ -84,6 +98,14 @@
     if (navigator.onLine) syncNow({ silent: true });
   }
   function bindEvents() {
+    tabButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        if (target === 'schedule' && activeTab === 'schedule') { scrollToToday(true); return; }
+        setActiveTab(target);
+      });
+    });
+    todayBtn.addEventListener('click', () => scrollToToday(true));
     form.addEventListener('submit', onSubmit);
     cancelEditBtn.addEventListener('click', resetForm);
     resetColorBtn.addEventListener('click', () => { colorInput.value = defaultColorFor(getSelectedType()); });
@@ -182,6 +204,7 @@
     rememberAuthor(settings.deviceName, settings.authorColor);
     refreshAuthorDatalist();
     const device = (settings.deviceName || '').trim();
+    let savedId = existingId;
 
     if (existingId) {
       const idx = entries.findIndex((e) => e.id === existingId);
@@ -189,21 +212,31 @@
       const next = normalizeEntry({ ...entries[idx], date, time, info, type, color, updatedAt: now, deleted: false, sourceDevice: device, syncStatus: 'pending', lastError: '' });
       entries[idx] = next;
       enqueue({ op: 'upsert', id: next.id, entry: exportEntry(next), updatedAt: now });
+      savedId = next.id;
       showToast('Запись обновлена.');
     } else {
       const next = normalizeEntry({ id: makeId(), date, time, info, type, color, updatedAt: now, deleted: false, sourceDevice: device, syncStatus: 'pending', lastError: '' });
       entries.push(next);
       enqueue({ op: 'upsert', id: next.id, entry: exportEntry(next), updatedAt: now });
+      savedId = next.id;
       showToast(navigator.onLine ? 'Запись сохранена и отправляется.' : 'Запись сохранена на устройстве.')
     }
 
     persist();
+    resetForm({ keepDate: true, silent: true });
     render();
-    resetForm({ keepDate: true });
+    setActiveTab('schedule', { skipScroll: true });
+    requestAnimationFrame(() => highlightEntry(savedId));
     syncNow({ silent: true });
   }
 
   function onScheduleClick(ev) {
+    const toggleBtn = ev.target.closest("[data-role='toggle']");
+    if (toggleBtn) {
+      const row = toggleBtn.closest(".entry-row");
+      if (row) row.classList.toggle("actions-open");
+      return;
+    }
     const commentBtn = ev.target.closest('button[data-day-comment]');
     if (commentBtn) {
       openActionDialog('dayComment', { date: commentBtn.dataset.dayComment });
@@ -226,8 +259,7 @@
       cancelEditBtn.classList.remove("hidden");
       saveBtn.textContent = "Сохранить изменения";
       $("formTitle").textContent = "Редактировать запись";
-      form.scrollIntoView({ behavior: "smooth", block: "start" });
-      infoInput.focus();
+      setActiveTab('entry', { focusForm: true });
       return;
     }
 
@@ -498,7 +530,7 @@
   function dateDiffDays(a,b){ const da=new Date(a+'T00:00:00'); const db=new Date(b+'T00:00:00'); return Math.round((db-da)/86400000); }
   function resetForm(opts = {}) {
     entryId.value = '';
-    if (!opts.keepDate) setDefaultDateTime(); else { timeInput.value = ''; infoInput.focus(); }
+    if (!opts.keepDate) setDefaultDateTime(); else { timeInput.value = ''; if (!opts.silent) infoInput.focus(); }
     infoInput.value = opts.keepDate ? '' : infoInput.value;
     setSelectedType('training');
     colorInput.value = defaultColorFor('training');
@@ -512,6 +544,7 @@
   }
 
   function render() {
+    const keepTop = restoredInitialScroll && activeTab === 'schedule' ? scheduleList.scrollTop : null;
     const q = searchInput.value.trim().toLowerCase();
     const visible = entries
       .filter((e) => !e.deleted)
@@ -554,18 +587,60 @@
       comment.className = 'day-comment' + (metaDay.comment ? '' : ' hidden');
       comment.textContent = metaDay.comment;
 
-      const list = document.createElement('ul');
-      list.className = 'entry-list';
-      for (const entry of filtered) list.appendChild(renderEntry(entry));
-
-      section.append(header, comment, list);
+      section.append(header, comment, renderDayGrid(filtered));
       scheduleList.appendChild(section);
     }
 
-    requestAnimationFrame(() => { restoreScheduleScroll(); });
+    if (activeTab !== 'schedule') return;
+    if (keepTop != null) {
+      const max = Math.max(0, scheduleList.scrollHeight - scheduleList.clientHeight);
+      scheduleList.scrollTop = Math.min(keepTop, max);
+    } else {
+      restoreScheduleScroll();
+    }
+  }
+
+  function renderDayGrid(items) {
+    const grid = document.createElement('div');
+    grid.className = 'time-grid';
+    const sorted = items.slice().sort(compareEntries);
+    const hours = sorted
+      .map((e) => parseInt(String(e.time || '').slice(0, 2), 10))
+      .filter((h) => Number.isFinite(h));
+    const start = Math.min(WORK_START, hours.length ? Math.min(...hours) : WORK_START);
+    const end = Math.max(WORK_END, hours.length ? Math.max(...hours) : WORK_START);
+
+    for (let h = start; h <= end; h++) {
+      const rowItems = sorted.filter((e) => parseInt(String(e.time || '').slice(0, 2), 10) === h);
+      const row = document.createElement('div');
+      row.className = 'time-row ' + (rowItems.length ? 'is-busy' : 'is-free');
+
+      const label = document.createElement('div');
+      label.className = 'time-label';
+      label.textContent = `${String(h).padStart(2, '0')}:00`;
+
+      const slot = document.createElement('div');
+      slot.className = 'time-slot';
+      if (rowItems.length) {
+        const list = document.createElement('ul');
+        list.className = 'entry-list';
+        for (const entry of rowItems) list.appendChild(renderEntry(entry));
+        slot.appendChild(list);
+      } else {
+        const free = document.createElement('span');
+        free.className = 'sr-only';
+        free.textContent = 'Свободно';
+        slot.appendChild(free);
+      }
+
+      row.append(label, slot);
+      grid.appendChild(row);
+    }
+    return grid;
   }
 
   function saveScheduleScroll() {
+    if (activeTab !== 'schedule') return;
     try { localStorage.setItem(SCROLL_KEY, String(scheduleList.scrollTop || 0)); } catch {}
   }
 
@@ -587,6 +662,54 @@
       scheduleList.scrollTop = Math.min(top, max);
       restoredInitialScroll = true;
     } catch {}
+  }
+
+  function setActiveTab(tab, opts = {}) {
+    activeTab = tab === 'entry' ? 'entry' : 'schedule';
+    const isSchedule = activeTab === 'schedule';
+    panelSchedule.classList.toggle('is-active', isSchedule);
+    panelEntry.classList.toggle('is-active', !isSchedule);
+    tabButtons.forEach((btn) => {
+      const on = btn.dataset.tab === activeTab;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    todayBtn.hidden = !isSchedule;
+
+    if (isSchedule && !opts.skipScroll) {
+      requestAnimationFrame(() => restoreScheduleScroll());
+    }
+    if (!isSchedule) {
+      requestAnimationFrame(() => {
+        panelEntry.scrollTop = 0;
+        if (opts.focusForm) {
+          const target = infoInput.value.trim() ? saveBtn : infoInput;
+          target.focus({ preventScroll: true });
+        }
+      });
+    }
+  }
+
+  function scrollToToday(smooth) {
+    const today = localDateValue(new Date());
+    const groups = Array.from(scheduleList.querySelectorAll('.day-group[data-date]'));
+    const target = groups.find((el) => el.dataset.date === today)
+      || groups.find((el) => el.dataset.date > today)
+      || groups[groups.length - 1];
+    if (!target) return;
+    target.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
+    restoredInitialScroll = true;
+    setTimeout(saveScheduleScroll, 450);
+  }
+
+  function highlightEntry(id) {
+    if (!id) return;
+    const row = scheduleList.querySelector(`.entry-row[data-id="${CSS.escape(id)}"]`);
+    if (!row) return;
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    row.classList.add('entry-highlight');
+    setTimeout(() => row.classList.remove('entry-highlight'), 2600);
+    setTimeout(saveScheduleScroll, 450);
   }
 
   function rememberAuthor(name, color) {
@@ -648,6 +771,7 @@
     const status = entry.status || "active";
     const aColor = getAuthorColor(entry.sourceDevice);
     li.className = "entry-row" + (status !== "active" ? " entry-row-inactive" : "");
+    li.dataset.id = entry.id;
     if (aColor) { li.dataset.authorColor = aColor; li.style.setProperty('--author-border', aColor); }
     const statusBadge = status === "cancelled"
       ? '<span class="badge badge-cancelled">Отмена</span>'
@@ -690,6 +814,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l-1 14H7L6 7zm3-3h6l1 2h4v2H4V6h4l1-2zm1 6h2v8h-2v-8zm4 0h2v8h-2v-8z"/></svg>
         </button>
       </div>
+      <button class="icon-btn entry-toggle" type="button" data-role="toggle" aria-label="Действия" title="Действия">⋯</button>
     `;
     return li;
   }

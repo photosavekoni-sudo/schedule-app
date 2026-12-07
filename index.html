@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#1f6feb">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Расписание</title>
@@ -15,18 +16,55 @@
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <div>
-        <p class="eyebrow">Общий лист записей</p>
-        <h1>Расписание</h1>
+      <div class="topbar-row">
+        <div class="brand">
+          <p class="eyebrow">Общий лист записей</p>
+          <h1>Расписание</h1>
+        </div>
+        <div class="status-wrap" aria-live="polite">
+          <span id="netStatus" class="status-pill status-checking">Проверка связи…</span>
+          <span id="syncStatus" class="status-pill status-idle">Синхронизация не настроена</span>
+        </div>
       </div>
-      <div class="status-wrap" aria-live="polite">
-        <span id="netStatus" class="status-pill status-checking">Проверка связи…</span>
-        <span id="syncStatus" class="status-pill status-idle">Синхронизация не настроена</span>
-      </div>
+
+      <nav class="tabbar" role="tablist" aria-label="Разделы приложения">
+        <button id="tabSchedule" class="tab-btn is-active" type="button" role="tab"
+                aria-selected="true" aria-controls="panelSchedule" data-tab="schedule">Расписание</button>
+        <button id="tabEntry" class="tab-btn" type="button" role="tab"
+                aria-selected="false" aria-controls="panelEntry" data-tab="entry">Запись</button>
+      </nav>
     </header>
 
     <main class="layout">
-      <section class="panel form-panel" aria-labelledby="formTitle">
+      <section id="panelSchedule" class="panel schedule-panel tab-panel is-active"
+               role="tabpanel" aria-labelledby="tabSchedule">
+        <div class="panel-head schedule-head">
+          <div class="schedule-title">
+            <p class="eyebrow">Общий вид</p>
+            <h2 id="scheduleTitle">Лента расписания</h2>
+          </div>
+          <div class="toolbar">
+            <label class="search-field">
+              <span class="sr-only">Поиск</span>
+              <input id="searchInput" type="search" placeholder="Поиск по записи…">
+            </label>
+            <button id="syncBtn" class="ghost-btn" type="button">Синхронизировать</button>
+          </div>
+        </div>
+
+        <div class="legend" aria-label="Легенда типов">
+          <span class="legend-item"><i class="dot dot-training"></i>Тренировка</span>
+          <span class="legend-item"><i class="dot dot-event"></i>Мероприятие</span>
+          <span class="legend-item"><i class="dot dot-task"></i>Задача</span>
+          <span class="legend-item"><i class="dot dot-photoshoot"></i>Фотосессия</span>
+          <span class="legend-item"><i class="dot dot-walk"></i>Прогулка</span>
+        </div>
+
+        <div id="scheduleList" class="schedule-list" aria-live="polite"></div>
+      </section>
+
+      <section id="panelEntry" class="panel form-panel tab-panel"
+               role="tabpanel" aria-labelledby="tabEntry">
         <div class="panel-head">
           <div>
             <p class="eyebrow">Новая запись</p>
@@ -38,7 +76,7 @@
         <form id="entryForm" class="entry-form" novalidate>
           <input id="entryId" type="hidden">
 
-                    <div class="field field-wide author-field">
+          <div class="field field-wide author-field">
             <label class="author-name-wrap" for="authorInput">
               <span>Имя</span>
               <input id="authorInput" name="author" type="text" autocomplete="off" list="authorList">
@@ -101,47 +139,23 @@
 
           <div class="form-actions field-wide">
             <button id="saveBtn" class="primary-btn" type="submit">Сохранить запись</button>
-            <p id="formHint" class="form-hint">Если интернета нет, запись сохранится на устройстве и отправится позже.</p>
+            <p id="formHint" class="form-hint">После сохранения откроется вкладка «Расписание» с выделенной записью. Если интернета нет, запись сохранится на устройстве и отправится позже.</p>
           </div>
         </form>
       </section>
-
-      <section class="panel schedule-panel" aria-labelledby="scheduleTitle">
-        <div class="panel-head schedule-head">
-          <div>
-            <p class="eyebrow">Общий вид</p>
-            <h2 id="scheduleTitle">Лента расписания</h2>
-          </div>
-          <div class="toolbar">
-            <label class="search-field">
-              <span class="sr-only">Поиск</span>
-              <input id="searchInput" type="search" placeholder="Поиск по записи…">
-            </label>
-            <button id="syncBtn" class="ghost-btn" type="button">Синхронизировать</button>
-          </div>
-        </div>
-
-        <div class="legend" aria-label="Легенда типов">
-          <span class="legend-item"><i class="dot dot-training"></i>Тренировка</span>
-          <span class="legend-item"><i class="dot dot-event"></i>Мероприятие</span>
-          <span class="legend-item"><i class="dot dot-task"></i>Задача</span>
-          <span class="legend-item"><i class="dot dot-photoshoot"></i>Фотосессия</span>
-          <span class="legend-item"><i class="dot dot-walk"></i>Прогулка</span>
-        </div>
-
-        <div id="scheduleList" class="schedule-list" aria-live="polite"></div>
-      </section>
     </main>
+
+    <button id="todayBtn" class="today-fab" type="button" aria-label="Перейти к сегодняшнему дню">Сегодня</button>
   </div>
 
   <template id="emptyTemplate">
     <div class="empty-state">
       <p class="empty-title">Пока записей нет</p>
-      <p>Добавьте первую запись слева или сверху — она появится здесь.</p>
+      <p>Добавьте первую запись на вкладке «Запись» — она появится здесь.</p>
     </div>
   </template>
 
-    <div id="actionDialog" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="actionDialogTitle">
+  <div id="actionDialog" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="actionDialogTitle">
     <div class="dialog-card">
       <div class="dialog-head">
         <div><p class="eyebrow" id="actionDialogEyebrow">Действие</p><h3 id="actionDialogTitle">Действие</h3></div>
@@ -183,6 +197,6 @@
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="app.js?v=45" defer></script>
+  <script src="app.js?v=46" defer></script>
 </body>
 </html>
