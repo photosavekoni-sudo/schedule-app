@@ -287,6 +287,7 @@
     actionScopeWrap.classList.toggle("hidden", action === "dayComment" || !isSeriesEntry(entry));
     actionDateWrap.classList.add("hidden");
     actionRepeatWrap.classList.add("hidden");
+    if (actionCommentWrap) actionCommentWrap.classList.add("hidden");
     actionDialogSubmit.textContent = "Ок";
     const scopeSingle = actionDialogForm.querySelector('input[name="actionScope"][value="single"]');
     if (scopeSingle) scopeSingle.checked = true;
