@@ -161,7 +161,7 @@
     entries = entries.filter(isValidEntry).map(normalizeEntry);
     outbox = outbox.filter((op) => op && typeof op.id === 'string' && op.entry);
     dedupeEntries();
-    syncAuthorColorState();
+    applyAuthorColorsFromEntries();
     persist();
   }
 
@@ -805,6 +805,7 @@
       if (n) known.add(n);
     }
 
+    let created = 0;
     const now = new Date().toISOString();
     for (const [rawName, rawColor] of Object.entries(settings.authorColors || {})) {
       const n = String(rawName || '').trim();
@@ -818,10 +819,12 @@
       });
       entries.push(rec);
       known.add(n);
+      created += 1;
       enqueue({ op: 'upsert', id, entry: exportEntry(rec), updatedAt: now });
     }
 
     applyAuthorColorsFromEntries();
+    return created;
   }
   function syncAuthorColorFromName() {
     const n = authorInput.value.trim();
@@ -949,6 +952,7 @@
     try {
       await flushOutbox();
       await pullFromServer();
+      if (syncAuthorColorState() > 0) await flushOutbox();
       meta.lastSyncAt = new Date().toISOString();
       persist();
       render();
