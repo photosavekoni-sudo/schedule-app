@@ -29,6 +29,9 @@
   const scheduleList = $('scheduleList');
   const emptyTemplate = $('emptyTemplate');
   const searchInput = $('searchInput');
+  const searchToggle = $('searchToggle');
+  const searchBar = $('searchBar');
+  const searchClose = $('searchClose');
   const netStatus = $('netStatus');
   const syncStatus = $('syncStatus');
   const syncBtn = $('syncBtn');
@@ -55,6 +58,7 @@
   let restoredInitialScroll = false;
   const WORK_START = 9;
   const WORK_END = 21;
+  const AUTO_OCCURRENCES_AHEAD = 4;
   let activeTab = 'schedule';
   
   const actionDialog = document.getElementById('actionDialog');
@@ -116,6 +120,11 @@
       });
     });
     searchInput.addEventListener('input', render);
+    searchToggle.addEventListener('click', toggleSearch);
+    searchClose.addEventListener('click', closeSearch);
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); closeSearch(); }
+    });
     authorInput.addEventListener('input', () => { syncAuthorColorFromName(); });
     authorInput.addEventListener('change', () => {
       settings.deviceName = authorInput.value.trim();
@@ -147,6 +156,24 @@
     scheduleList.addEventListener('click', onScheduleClick);
     scheduleList.addEventListener('scroll', saveScheduleScroll, { passive: true });
     scheduleList.addEventListener('change', (e) => { const sel = e.target.closest('[data-day-filter]'); if (sel) { setDayMeta(sel.dataset.dayFilter, { filterAuthor: sel.value }); render(); } });
+  }
+
+  function toggleSearch() {
+    if (searchBar.classList.contains('hidden')) openSearch();
+    else closeSearch();
+  }
+  function openSearch() {
+    searchBar.classList.remove('hidden');
+    searchToggle.classList.add('is-active');
+    searchToggle.setAttribute('aria-expanded', 'true');
+    searchInput.focus();
+  }
+  function closeSearch() {
+    searchBar.classList.add('hidden');
+    searchToggle.classList.remove('is-active');
+    searchToggle.setAttribute('aria-expanded', 'false');
+    if (searchInput.value) { searchInput.value = ''; render(); }
+    searchToggle.focus({ preventScroll: true });
   }
 
   function normalizeState() {
@@ -532,16 +559,30 @@
     if (!entry.recurrence || entry.repeatTotal !== "") return;
     const seriesId = entry.seriesId || entry.id;
     const series = entries.filter((e) => !e.deleted && e.seriesId === seriesId && e.status !== "cancelled").sort(compareEntries);
-    const last = series[series.length - 1] || entry;
-    const nextDate = addRecurrenceISO(last.date, entry.recurrence, 1);
-    // Extend only when day of current/last occurrence has arrived (avoid infinite clutter)
+    if (!series.length) return;
+
     const today = localDateValue(new Date());
-    if (last.date > today) return;
-    const has = series.some((e) => e.date === nextDate && e.time === entry.time);
-    if (has) return;
-    const n = normalizeEntry({ ...entry, id: makeId(), date: nextDate, updatedAt: now, deleted:false, syncStatus:"pending", lastError:"", status:"active", movedToId:"", repeatTotal:"", repeatRemaining:"" });
-    entries.push(n);
-    enqueue({ op: "upsert", id: n.id, entry: exportEntry(n), updatedAt: now });
+    const base = series[0];
+    // For a future starting entry keep four cycles after it; afterwards keep
+    // four upcoming cycles from today so the series rolls forward over time.
+    const anchor = base.date > today ? base.date : today;
+    let ahead = series.filter((e) => e.date > anchor).length;
+    if (ahead >= AUTO_OCCURRENCES_AHEAD) return;
+
+    let cursor = series[series.length - 1].date;
+    if (cursor < anchor) cursor = anchor;
+    let guard = 0;
+    while (ahead < AUTO_OCCURRENCES_AHEAD && guard++ < 1000) {
+      const nextDate = addRecurrenceISO(cursor, entry.recurrence, 1);
+      cursor = nextDate;
+      const exists = entries.some((e) => !e.deleted && e.seriesId === seriesId && e.date === nextDate && e.time === entry.time);
+      if (exists) continue;
+      const n = normalizeEntry({ ...entry, id: makeId(), date: nextDate, updatedAt: now, deleted:false, syncStatus:"pending", lastError:"", status:"active", movedToId:"", repeatTotal:"", repeatRemaining:"" });
+      entries.push(n);
+      series.push(n);
+      ahead += 1;
+      enqueue({ op: "upsert", id: n.id, entry: exportEntry(n), updatedAt: now });
+    }
   }
   function cloneAsNew(entry, date, time, now) {
     return normalizeEntry({ ...entry, id: makeId(), date, time, updatedAt: now, deleted:false, syncStatus:'pending', lastError:'', status:'active', movedToId:'', repeatRemaining: entry.repeatTotal === '' ? '' : entry.repeatRemaining });
@@ -940,7 +981,7 @@
   async function syncNow(opts = {}) {
     const silent = Boolean(opts.silent);
     if (syncing) return;
-    if (silent && meta.lastSyncAt && (Date.now() - Date.parse(meta.lastSyncAt)) < 12000) return;
+    if (silent && !outbox.length && meta.lastSyncAt && (Date.now() - Date.parse(meta.lastSyncAt)) < 12000) return;
     if (!navigator.onLine) {
       updateSyncStatus();
       if (!silent) showToast('Нет интернета. Данные отправятся позже.');
@@ -952,7 +993,8 @@
     try {
       await flushOutbox();
       await pullFromServer();
-      if (syncAuthorColorState() > 0) await flushOutbox();
+      syncAuthorColorState();
+      if (outbox.length) await flushOutbox();
       meta.lastSyncAt = new Date().toISOString();
       persist();
       render();
