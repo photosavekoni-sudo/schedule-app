@@ -6,6 +6,7 @@
   const SETTINGS_KEY = 'schedule.settings.v1';
   const OUTBOX_KEY = 'schedule.outbox.v1';
   const META_KEY = 'schedule.meta.v1';
+  const AUTHOR_COLOR_PREFIX = 'authorcolor_';
 
   const TYPE_CONFIG = {
     training: { label: 'Тренировка', color: '#1f6feb' },
@@ -116,8 +117,27 @@
     });
     searchInput.addEventListener('input', render);
     authorInput.addEventListener('input', () => { syncAuthorColorFromName(); });
-    authorInput.addEventListener('change', () => { settings.deviceName = authorInput.value.trim(); rememberAuthor(settings.deviceName, authorColorInput.value); persist(); refreshAuthorDatalist(); render(); });
-    authorColorInput.addEventListener('input', () => { settings.authorColor = normalizeColor(authorColorInput.value) || '#94a3b8'; rememberAuthor(authorInput.value.trim(), settings.authorColor); persist(); refreshAuthorDatalist(); render(); });
+    authorInput.addEventListener('change', () => {
+      settings.deviceName = authorInput.value.trim();
+      settings.authorColor = normalizeColor(authorColorInput.value) || '#94a3b8';
+      rememberAuthor(settings.deviceName, settings.authorColor);
+      saveAuthorColor(settings.deviceName, settings.authorColor, { sync: true });
+      persist();
+      refreshAuthorDatalist();
+      render();
+    });
+    authorColorInput.addEventListener('input', () => {
+      settings.authorColor = normalizeColor(authorColorInput.value) || '#94a3b8';
+      rememberAuthor(authorInput.value.trim(), settings.authorColor);
+      saveAuthorColor(authorInput.value.trim(), settings.authorColor);
+      persist();
+      refreshAuthorDatalist();
+      render();
+    });
+    authorColorInput.addEventListener('change', () => {
+      saveAuthorColor(authorInput.value.trim(), authorColorInput.value, { sync: true });
+      persist();
+    });
     syncBtn.addEventListener('click', () => syncNow());
     actionDialogClose.addEventListener('click', closeActionDialog);
     actionDialogCancel.addEventListener('click', closeActionDialog);
@@ -141,10 +161,13 @@
     entries = entries.filter(isValidEntry).map(normalizeEntry);
     outbox = outbox.filter((op) => op && typeof op.id === 'string' && op.entry);
     dedupeEntries();
+    syncAuthorColorState();
     persist();
   }
 
   function isDayCommentEntry(e) { return String(e && e.id || '').startsWith('daycomment_'); }
+  function isAuthorColorEntry(e) { return String(e && e.id || '').startsWith(AUTHOR_COLOR_PREFIX); }
+  function isMetaEntry(e) { return isDayCommentEntry(e) || isAuthorColorEntry(e); }
   function isValidEntry(e) {
     return e && typeof e === 'object' && typeof e.id === 'string' && typeof e.date === 'string' && (typeof e.time === 'string' || isDayCommentEntry(e));
   }
@@ -202,6 +225,7 @@
     settings.deviceName = authorInput.value.trim();
     settings.authorColor = normalizeColor(authorColorInput.value) || '#94a3b8';
     rememberAuthor(settings.deviceName, settings.authorColor);
+    saveAuthorColor(settings.deviceName, settings.authorColor);
     refreshAuthorDatalist();
     const device = (settings.deviceName || '').trim();
     let savedId = existingId;
@@ -549,6 +573,7 @@
     const q = searchInput.value.trim().toLowerCase();
     const visible = entries
       .filter((e) => !e.deleted)
+      .filter((e) => !isAuthorColorEntry(e))
       .filter((e) => !q || e.info.toLowerCase().includes(q) || getTypeLabel(e.type).toLowerCase().includes(q) || formatDate(e.date).includes(q))
       .sort(compareEntries);
 
@@ -720,6 +745,84 @@
     const c = normalizeColor(color) || normalizeColor(settings.authorColors[n]) || '#94a3b8';
     settings.authorColors[n] = c;
   }
+  function authorColorEntryId(name) {
+    return AUTHOR_COLOR_PREFIX + encodeURIComponent(String(name || '').trim());
+  }
+  function authorNameFromColorEntry(entry) {
+    const id = String(entry && entry.id || '');
+    if (!id.startsWith(AUTHOR_COLOR_PREFIX)) return '';
+    const raw = id.slice(AUTHOR_COLOR_PREFIX.length);
+    try { return decodeURIComponent(raw).trim(); } catch { return raw.trim(); }
+  }
+  function saveAuthorColor(name, color, opts = {}) {
+    const n = String(name || '').trim();
+    if (!n) return;
+    const c = normalizeColor(color) || '#94a3b8';
+    rememberAuthor(n, c);
+
+    const id = authorColorEntryId(n);
+    const existing = entries.find((e) => e.id === id);
+    if (existing && !existing.deleted && (normalizeColor(existing.info) || normalizeColor(existing.color)) === c) {
+      if (opts.sync) syncNow({ silent: true });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const next = normalizeEntry({
+      id, date: '', time: '00:00', info: c, type: 'task', color: c, updatedAt: now,
+      deleted: false, sourceDevice: n, syncStatus: 'pending', lastError: '',
+      status: 'active', seriesId: '', recurrence: '', repeatTotal: '', repeatRemaining: '', movedToId: '',
+    });
+    if (existing) Object.assign(existing, next); else entries.push(next);
+    enqueue({ op: 'upsert', id: next.id, entry: exportEntry(next), updatedAt: now });
+    persist();
+    if (opts.sync) syncNow({ silent: true });
+  }
+  function applyAuthorColorsFromEntries() {
+    settings.authorColors = settings.authorColors && typeof settings.authorColors==='object' ? settings.authorColors : {};
+    const latest = new Map();
+    for (const e of entries) {
+      if (!isAuthorColorEntry(e) || e.deleted) continue;
+      const n = authorNameFromColorEntry(e);
+      const c = normalizeColor(e.info) || normalizeColor(e.color);
+      if (!n || !c) continue;
+      const prev = latest.get(n);
+      if (!prev || String(e.updatedAt || '') >= String(prev.updatedAt || '')) latest.set(n, { color: c, updatedAt: e.updatedAt });
+    }
+    for (const [n, rec] of latest) settings.authorColors[n] = rec.color;
+    const currentName = authorInput ? authorInput.value.trim() : '';
+    const currentColor = currentName ? normalizeColor(settings.authorColors[currentName]) : '';
+    if (currentName && currentColor) {
+      authorColorInput.value = currentColor;
+      settings.authorColor = currentColor;
+    }
+  }
+  function syncAuthorColorState() {
+    const known = new Set();
+    for (const e of entries) {
+      if (!isAuthorColorEntry(e)) continue;
+      const n = authorNameFromColorEntry(e);
+      if (n) known.add(n);
+    }
+
+    const now = new Date().toISOString();
+    for (const [rawName, rawColor] of Object.entries(settings.authorColors || {})) {
+      const n = String(rawName || '').trim();
+      const c = normalizeColor(rawColor);
+      if (!n || !c || known.has(n)) continue;
+      const id = authorColorEntryId(n);
+      const rec = normalizeEntry({
+        id, date: '', time: '00:00', info: c, type: 'task', color: c, updatedAt: now,
+        deleted: false, sourceDevice: n, syncStatus: 'pending', lastError: '',
+        status: 'active', seriesId: '', recurrence: '', repeatTotal: '', repeatRemaining: '', movedToId: '',
+      });
+      entries.push(rec);
+      known.add(n);
+      enqueue({ op: 'upsert', id, entry: exportEntry(rec), updatedAt: now });
+    }
+
+    applyAuthorColorsFromEntries();
+  }
   function syncAuthorColorFromName() {
     const n = authorInput.value.trim();
     if (n && settings.authorColors[n]) authorColorInput.value = normalizeColor(settings.authorColors[n]) || authorColorInput.value;
@@ -727,11 +830,23 @@
   function getAuthorColor(name) {
     const n = String(name || '').trim();
     if (!n) return '';
-    return normalizeColor((settings.authorColors||{})[n]) || '';
+    const fromMap = normalizeColor((settings.authorColors||{})[n]);
+    if (fromMap) return fromMap;
+    let bestColor = '';
+    let bestAt = '';
+    for (const e of entries) {
+      if (!isAuthorColorEntry(e) || e.deleted) continue;
+      if (authorNameFromColorEntry(e) !== n) continue;
+      const c = normalizeColor(e.info) || normalizeColor(e.color);
+      if (!c) continue;
+      const at = String(e.updatedAt || '');
+      if (!bestColor || at >= bestAt) { bestColor = c; bestAt = at; }
+    }
+    return bestColor;
   }
   function refreshAuthorDatalist() {
     const names = new Set(Object.keys(settings.authorColors || {}));
-    for (const e of entries) if (e.sourceDevice && !isAutoDeviceLabel(e.sourceDevice)) names.add(e.sourceDevice);
+    for (const e of entries) if (e.sourceDevice && !isAutoDeviceLabel(e.sourceDevice) && !isMetaEntry(e)) names.add(e.sourceDevice);
     const cur = authorInput.value.trim(); if (cur) names.add(cur);
     authorList.innerHTML = Array.from(names).sort((a,b)=>a.localeCompare(b,'ru')).map(n=>`<option value="${escapeAttr(n)}"></option>`).join('');
   }
@@ -760,7 +875,7 @@
   }
   function authorNamesForDate(date) {
     const set = new Set();
-    for (const e of entries) if (!e.deleted && e.date === date && e.sourceDevice && !isAutoDeviceLabel(e.sourceDevice)) set.add(e.sourceDevice);
+    for (const e of entries) if (!e.deleted && !isMetaEntry(e) && e.date === date && e.sourceDevice && !isAutoDeviceLabel(e.sourceDevice)) set.add(e.sourceDevice);
     return Array.from(set).sort((a,b)=>a.localeCompare(b,'ru'));
   }
 
@@ -895,6 +1010,8 @@
     }
     entries = Array.from(byId.values());
     entries = entries.filter((e) => !e.deleted || outbox.some((o) => o.id === e.id));
+    applyAuthorColorsFromEntries();
+    refreshAuthorDatalist();
     ensureAutoRecurrences();
     persist();
   }
