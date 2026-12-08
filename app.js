@@ -55,6 +55,7 @@
   let syncing = false;
   let toastTimer;
   let actionDialogState = null;
+  let editScope = 'single'; // 'single' = only this entry, 'future' = this and all subsequent in series
   const SCROLL_KEY = 'schedule.scroll.v1';
   let restoredInitialScroll = false;
   const WORK_START = 9;
@@ -321,11 +322,18 @@
     if (existingId) {
       const idx = entries.findIndex((e) => e.id === existingId);
       if (idx === -1) { showToast('Запись не найдена.'); resetForm(); return; }
-      const next = normalizeEntry({ ...entries[idx], date, time, info, type, color, updatedAt: now, deleted: false, sourceDevice: device, syncStatus: 'pending', lastError: '' });
+      const original = entries[idx];
+      // For "this and all subsequent": collect the rest of the series by the
+      // ORIGINAL date/time so a changed date doesn't shift the boundary.
+      const seriesRest = (editScope === 'future' && isSeriesEntry(original))
+        ? futureSeriesEntries(original, true).filter((t) => t.id !== original.id)
+        : [];
+      const next = normalizeEntry({ ...original, date, time, info, type, color, updatedAt: now, deleted: false, sourceDevice: device, syncStatus: 'pending', lastError: '' });
       entries[idx] = next;
       enqueue({ op: 'upsert', id: next.id, entry: exportEntry(next), updatedAt: now });
+      for (const t of seriesRest) touch(t, now, { time, info, type, color });
       savedId = next.id;
-      showToast('Запись обновлена.');
+      showToast(seriesRest.length ? 'Изменения применены ко всем последующим записям.' : 'Запись обновлена.');
     } else {
       const next = normalizeEntry({ id: makeId(), date, time, info, type, color, updatedAt: now, deleted: false, sourceDevice: device, syncStatus: 'pending', lastError: '' });
       entries.push(next);
@@ -365,24 +373,11 @@
     if (!entry) return;
 
     if (action === "edit") {
-      entryId.value = entry.id;
-      dateInput.value = entry.date;
-      timeInput.value = entry.time;
-      infoInput.value = entry.info;
-      setSelectedType(entry.type);
-      colorInput.value = normalizeColor(entry.color) || defaultColorFor(entry.type);
-      const override = getEntryBorderOverride(entry.id);
-      if (override) {
-        authorColorInput.value = override;
-        if (authorColorOnce) authorColorOnce.checked = true;
-      } else {
-        syncAuthorColorFromName();
-        if (authorColorOnce) authorColorOnce.checked = false;
+      if (isSeriesEntry(entry) && futureSeriesEntries(entry, false).length > 0) {
+        openActionDialog("editScope", entry);
+        return;
       }
-      cancelEditBtn.classList.remove("hidden");
-      saveBtn.textContent = "Сохранить изменения";
-      $("formTitle").textContent = "Редактировать запись";
-      setActiveTab('entry', { focusForm: true });
+      startEntryEdit(entry, "single");
       return;
     }
 
@@ -402,6 +397,28 @@
 
   function isSeriesEntry(entry) {
     return Boolean(entry.recurrence || entry.seriesId);
+  }
+
+  function startEntryEdit(entry, scope) {
+    editScope = scope === "future" ? "future" : "single";
+    entryId.value = entry.id;
+    dateInput.value = entry.date;
+    timeInput.value = entry.time;
+    infoInput.value = entry.info;
+    setSelectedType(entry.type);
+    colorInput.value = normalizeColor(entry.color) || defaultColorFor(entry.type);
+    const override = getEntryBorderOverride(entry.id);
+    if (override) {
+      authorColorInput.value = override;
+      if (authorColorOnce) authorColorOnce.checked = true;
+    } else {
+      syncAuthorColorFromName();
+      if (authorColorOnce) authorColorOnce.checked = false;
+    }
+    cancelEditBtn.classList.remove("hidden");
+    saveBtn.textContent = "Сохранить изменения";
+    $("formTitle").textContent = "Редактировать запись";
+    setActiveTab('entry', { focusForm: true });
   }
 
   function openActionDialog(action, entry) {
@@ -439,6 +456,10 @@
       if (actionCommentWrap) actionCommentWrap.classList.remove("hidden");
       actionCommentInput.value = getDayMeta(entry.date).comment || "";
       actionDialogSubmit.textContent = "Сохранить";
+    } else if (action === "editScope") {
+      actionDialogTitle.textContent = "Редактирование";
+      actionDialogDesc.textContent = "Редактировать только эту запись или все последующие?";
+      actionDialogSubmit.textContent = "Продолжить";
     }
 
     actionDialog.classList.remove("hidden");
@@ -467,6 +488,14 @@
     }
     const entry = entries.find((e) => e.id === id && !e.deleted);
     if (!entry) { closeActionDialog(); return; }
+
+    if (action === "editScope") {
+      const scope = getDialogScope();
+      closeActionDialog();
+      startEntryEdit(entry, scope);
+      return;
+    }
+
     const scope = isSeriesEntry(entry) ? getDialogScope() : "single";
     const now = new Date().toISOString();
 
@@ -643,13 +672,16 @@
 
     let cursor = series[series.length - 1].date;
     if (cursor < anchor) cursor = anchor;
+    // Generate new occurrences from the LATEST series entry so content edits
+    // ("this and subsequent") flow into future auto-generated occurrences.
+    const template = series[series.length - 1];
     let guard = 0;
     while (ahead < AUTO_OCCURRENCES_AHEAD && guard++ < 1000) {
-      const nextDate = addRecurrenceISO(cursor, entry.recurrence, 1);
+      const nextDate = addRecurrenceISO(cursor, template.recurrence || entry.recurrence, 1);
       cursor = nextDate;
-      const exists = entries.some((e) => !e.deleted && e.seriesId === seriesId && e.date === nextDate && e.time === entry.time);
+      const exists = entries.some((e) => !e.deleted && e.seriesId === seriesId && e.date === nextDate && e.time === template.time);
       if (exists) continue;
-      const n = normalizeEntry({ ...entry, id: makeId(), date: nextDate, updatedAt: now, deleted:false, syncStatus:"pending", lastError:"", status:"active", movedToId:"", repeatTotal:"", repeatRemaining:"" });
+      const n = normalizeEntry({ ...template, id: makeId(), date: nextDate, updatedAt: now, deleted:false, syncStatus:"pending", lastError:"", status:"active", movedToId:"", repeatTotal:"", repeatRemaining:"" });
       entries.push(n);
       series.push(n);
       ahead += 1;
@@ -668,6 +700,7 @@
   function dateDiffDays(a,b){ const da=new Date(a+'T00:00:00'); const db=new Date(b+'T00:00:00'); return Math.round((db-da)/86400000); }
   function resetForm(opts = {}) {
     entryId.value = '';
+    editScope = 'single';
     if (!opts.keepDate) setDefaultDateTime(); else { timeInput.value = ''; if (!opts.silent) infoInput.focus(); }
     infoInput.value = opts.keepDate ? '' : infoInput.value;
     setSelectedType('training');
