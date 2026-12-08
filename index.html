@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
-  <link rel="stylesheet" href="styles.css?v=48">
+  <link rel="stylesheet" href="styles.css?v=49">
 </head>
 <body>
   <div class="app-shell">
@@ -88,10 +88,16 @@
               <span>Имя</span>
               <input id="authorInput" name="author" type="text" autocomplete="off" list="authorList">
             </label>
-            <label class="author-color-wrap" for="authorColorInput">
-              <span>Цвет</span>
-              <input id="authorColorInput" name="authorColor" type="color" value="#94a3b8" aria-label="Цвет имени">
-            </label>
+            <div class="author-color-wrap">
+              <label class="author-color-label" for="authorColorInput">
+                <span>Цвет</span>
+                <input id="authorColorInput" name="authorColor" type="color" value="#94a3b8" aria-label="Цвет имени">
+              </label>
+              <label class="author-color-once" for="authorColorOnce" title="Применить выбранный цвет только к этой записи">
+                <input id="authorColorOnce" type="checkbox">
+                <span>Только для этой записи</span>
+              </label>
+            </div>
             <datalist id="authorList"></datalist>
           </div>
 
@@ -202,8 +208,9 @@
       </form>
     </div>
   </div>
+  <div id="snowLayer" class="snow-layer" aria-hidden="true"></div>
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="app.js?v=51" defer></script>
+  <script src="app.js?v=52" defer></script>
 </body>
 </html>

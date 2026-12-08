@@ -157,12 +157,15 @@ h2 { font-size: 1.05rem; line-height: 1.2; }
 .tab-panel.is-active { display: flex; flex-direction: column; }
 
 .panel {
-  background: var(--panel);
+  background: rgba(255,255,255,0.92);
   border: 1px solid var(--panel-border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   min-width: 0;
+  backdrop-filter: blur(2px);
 }
+.topbar, .layout { position: relative; z-index: 5; }
+.today-fab { z-index: 46; }
 
 .schedule-panel {
   height: 100%;
@@ -220,8 +223,11 @@ input:focus, textarea:focus, button:focus-visible, select:focus {
 
 .author-field { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 .author-name-wrap { flex: 1 1 200px; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.author-color-wrap { display: flex; flex-direction: column; gap: 5px; }
-.author-name-wrap > span, .author-color-wrap > span { font-size: 0.86rem; font-weight: 600; }
+.author-color-wrap { display: flex; flex-direction: column; gap: 6px; }
+.author-color-label { display: flex; flex-direction: column; gap: 5px; }
+.author-name-wrap > span, .author-color-label > span { font-size: 0.86rem; font-weight: 600; }
+.author-color-once { display: inline-flex; align-items: center; gap: 6px; font-size: 0.74rem; color: var(--muted); user-select: none; cursor: pointer; }
+.author-color-once input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
 
 .type-picker { display: flex; flex-wrap: wrap; gap: 7px; }
 .type-option { position: relative; }
@@ -727,4 +733,44 @@ input[type="color"] {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
   .entry-row.entry-highlight { animation: none; }
+}
+
+/* ---------- Author color one-off ---------- */
+.author-color-once { white-space: nowrap; }
+
+/* ---------- Winter theme (snow) ---------- */
+body {
+  background:
+    radial-gradient(1200px 500px at 10% -10%, #e8f3ff 0%, transparent 60%),
+    radial-gradient(900px 420px at 90% 0%, #edf7ff 0%, transparent 65%),
+    linear-gradient(180deg, #eef5fc 0%, #f3f8fd 40%, #f7f9fc 100%);
+}
+.snow-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  overflow: hidden;
+}
+.snowflake {
+  position: absolute;
+  top: -12vh;
+  color: #fff;
+  text-shadow: 0 0 4px rgba(173, 205, 235, 0.75);
+  opacity: .85;
+  animation-name: snow-fall, snow-sway;
+  animation-timing-function: linear, ease-in-out;
+  animation-iteration-count: infinite, infinite;
+  will-change: transform;
+}
+@keyframes snow-fall {
+  0% { transform: translateY(-12vh); }
+  100% { transform: translateY(112vh); }
+}
+@keyframes snow-sway {
+  0%,100% { margin-left: 0; }
+  50% { margin-left: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .snow-layer { display: none !important; }
 }
