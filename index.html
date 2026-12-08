@@ -11,7 +11,20 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
-  <link rel="stylesheet" href="styles.css?v=50">
+  <link rel="stylesheet" href="styles.css?v=51">
+  <script>
+    (function () {
+      try {
+        var raw = localStorage.getItem('schedule.settings.v1');
+        var s = raw ? JSON.parse(raw) : null;
+        var t = s && (s.theme === 'dark' || s.theme === 'light') ? s.theme
+          : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+    })();
+  </script>
 </head>
 <body>
   <div class="app-shell">
@@ -22,6 +35,7 @@
           <h1>Расписание</h1>
         </div>
         <div class="status-wrap" aria-live="polite">
+          <button id="themeToggle" class="icon-btn theme-toggle" type="button" aria-label="Включить тёмную тему" title="Включить тёмную тему">🌙</button>
           <span id="netStatus" class="status-pill status-checking">Проверка связи…</span>
           <span id="syncStatus" class="status-pill status-idle">Синхронизация не настроена</span>
         </div>
@@ -211,6 +225,6 @@
   <div id="snowLayer" class="snow-layer" aria-hidden="true"></div>
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="app.js?v=53" defer></script>
+  <script src="app.js?v=54" defer></script>
 </body>
 </html>

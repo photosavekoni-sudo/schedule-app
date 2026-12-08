@@ -39,6 +39,7 @@
   const authorInput = $('authorInput');
   const authorColorInput = $('authorColorInput');
   const authorColorOnce = $('authorColorOnce');
+  const themeToggle = $('themeToggle');
   const authorList = $('authorList');
   const panelSchedule = $('panelSchedule');
   const panelEntry = $('panelEntry');
@@ -84,6 +85,7 @@
 
   function init() {
     normalizeState();
+    applyTheme(settings.theme);
     bindEvents();
     initSnow();
     setDefaultDateTime();
@@ -175,6 +177,15 @@
     }
 
     syncBtn.addEventListener('click', () => syncNow());
+    if (themeToggle) {
+      themeToggle.addEventListener('click', () => {
+        const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+        const next = cur === 'dark' ? 'light' : 'dark';
+        settings.theme = next;
+        persist();
+        applyTheme(next);
+      });
+    }
     actionDialogClose.addEventListener('click', closeActionDialog);
     actionDialogCancel.addEventListener('click', closeActionDialog);
     actionDialog.addEventListener('click', (e) => { if (e.target === actionDialog) closeActionDialog(); });
@@ -210,6 +221,7 @@
     if (typeof settings.deviceName !== 'string') settings.deviceName = '';
     if (typeof settings.authorColor !== 'string') settings.authorColor = '#94a3b8';
     if (!settings.authorColors || typeof settings.authorColors !== 'object') settings.authorColors = {};
+    if (settings.theme !== 'dark' && settings.theme !== 'light') settings.theme = '';
     if (!meta || typeof meta !== 'object') meta = { lastSyncAt: '' };
     if (!dayMeta || typeof dayMeta !== 'object') dayMeta = {};
     entries = entries.filter(isValidEntry).map(normalizeEntry);
@@ -1262,6 +1274,22 @@
     const online = navigator.onLine;
     netStatus.textContent = online ? 'Онлайн' : 'Офлайн';
     netStatus.className = 'status-pill ' + (online ? 'status-online' : 'status-offline');
+  }
+
+  function systemTheme() {
+    return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  }
+  function applyTheme(theme) {
+    const t = theme === 'dark' || theme === 'light' ? theme : systemTheme();
+    document.documentElement.setAttribute('data-theme', t);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', t === 'dark' ? '#0e1520' : '#1f6feb');
+    if (themeToggle) {
+      const label = t === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему';
+      themeToggle.textContent = t === 'dark' ? '☀️' : '🌙';
+      themeToggle.setAttribute('aria-label', label);
+      themeToggle.title = label;
+    }
   }
 
   function initSnow() {
