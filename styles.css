@@ -867,9 +867,13 @@ body {
 [data-theme="dark"] .entry-row {
   background: #16202f;
   border-color: #26364d;
+  border-left-color: #3a557a;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
-[data-theme="dark"] .entry-row:hover { background: #1a2740; border-color: #33507a; }
+[data-theme="dark"] .entry-row[data-author-color] {
+  box-shadow: inset 0 0 0 2px var(--author-border), 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+[data-theme="dark"] .entry-row:hover { background: #1a2740; border-color: #33507a; border-left-color: #4a6a96; }
 [data-theme="dark"] .entry-row-inactive { background: #131b28; }
 [data-theme="dark"] .entry-row.entry-highlight { background: #1b2f4f; border-color: #4d8df7; }
 [data-theme="dark"] .entry-color { box-shadow: 0 0 0 2px #16202f; }
