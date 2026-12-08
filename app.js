@@ -94,18 +94,25 @@
     refreshAuthorDatalist();
     setActiveTab('schedule', { skipScroll: true });
     updateNetStatus();
-    ensureAutoRecurrences();
     render();
     updateSyncStatus();
     registerServiceWorker();
-    window.addEventListener('online', () => { updateNetStatus(); syncNow({ silent: true }); });
+    window.addEventListener('online', () => { updateNetStatus(); refreshAfterSync(); });
     window.addEventListener('offline', updateNetStatus);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') { ensureAutoRecurrences(); render(); if (navigator.onLine) syncNow({ silent: true }); }
+      if (document.visibilityState === 'visible') refreshAfterSync();
     });
-    window.addEventListener('pageshow', () => { ensureAutoRecurrences(); render(); if (navigator.onLine) syncNow({ silent: true }); });
-    window.addEventListener('focus', () => { if (navigator.onLine) syncNow({ silent: true }); });
-    if (navigator.onLine) syncNow({ silent: true });
+    window.addEventListener('pageshow', () => refreshAfterSync());
+    window.addEventListener('focus', () => refreshAfterSync());
+    refreshAfterSync();
+  }
+
+  // Pull fresh data BEFORE generating new occurrences. Generating from a stale
+  // local snapshot (before the first pull of a session, or in a background tab
+  // that missed another device's pushes) created duplicate occurrences.
+  function refreshAfterSync() {
+    if (!navigator.onLine) { ensureAutoRecurrences(); render(); return; }
+    syncNow({ silent: true }).then(() => { ensureAutoRecurrences(); render(); });
   }
   function bindEvents() {
     tabButtons.forEach((btn) => {
@@ -691,7 +698,9 @@
     while (ahead < AUTO_OCCURRENCES_AHEAD && guard++ < 1000) {
       const nextDate = addRecurrenceISO(cursor, template.recurrence || entry.recurrence, 1);
       cursor = nextDate;
-      const exists = entries.some((e) => !e.deleted && e.seriesId === seriesId && e.date === nextDate && e.time === template.time);
+      // One occurrence per date per series: a date-based check (not time) also
+      // blocks duplicates created from stale snapshots on other devices.
+      const exists = entries.some((e) => !e.deleted && e.seriesId === seriesId && e.date === nextDate);
       if (exists) continue;
       const n = normalizeEntry({ ...template, id: makeId(), date: nextDate, updatedAt: now, deleted:false, syncStatus:"pending", lastError:"", status:"active", movedToId:"", repeatTotal:"", repeatRemaining:"" });
       entries.push(n);

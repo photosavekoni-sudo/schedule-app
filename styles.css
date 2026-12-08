@@ -374,7 +374,7 @@ input[type="color"] {
   color: var(--text);
   white-space: nowrap;
 }
-.day-weekday { font-size: 0.9rem; font-weight: 700; color: var(--muted); }
+.day-weekday { font-size: 0.9rem; font-weight: 800; color: var(--muted); }
 .day-count {
   font-size: 0.66rem;
   color: var(--muted);
