@@ -110,9 +110,11 @@
   // Pull fresh data BEFORE generating new occurrences. Generating from a stale
   // local snapshot (before the first pull of a session, or in a background tab
   // that missed another device's pushes) created duplicate occurrences.
+  // Only generate after a SUCCESSFUL sync: if the pull failed, the local state
+  // may miss other devices' entries and generation would duplicate them.
   function refreshAfterSync() {
     if (!navigator.onLine) { ensureAutoRecurrences(); render(); return; }
-    syncNow({ silent: true }).then(() => { ensureAutoRecurrences(); render(); });
+    syncNow({ silent: true }).then((ok) => { if (ok) { ensureAutoRecurrences(); render(); } });
   }
   function bindEvents() {
     tabButtons.forEach((btn) => {
@@ -1111,12 +1113,12 @@
   }
   async function syncNow(opts = {}) {
     const silent = Boolean(opts.silent);
-    if (syncing) return;
-    if (silent && !outbox.length && meta.lastSyncAt && (Date.now() - Date.parse(meta.lastSyncAt)) < 12000) return;
+    if (syncing) return false;
+    if (silent && !outbox.length && meta.lastSyncAt && (Date.now() - Date.parse(meta.lastSyncAt)) < 12000) return true;
     if (!navigator.onLine) {
       updateSyncStatus();
       if (!silent) showToast('Нет интернета. Данные отправятся позже.');
-      return;
+      return false;
     }
 
     syncing = true;
@@ -1131,11 +1133,13 @@
       render();
       updateSyncStatus();
       if (!silent) showToast('Синхронизация завершена.');
+      return true;
     } catch (err) {
       console.error(err);
       markPendingError(err);
       updateSyncStatus('error');
       if (!silent) showToast('Не удалось синхронизироваться. Данные сохранены локально.');
+      return false;
     } finally {
       syncing = false;
       updateSyncStatus();
