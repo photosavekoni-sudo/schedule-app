@@ -254,7 +254,25 @@
   function isDayCommentEntry(e) { return String(e && e.id || '').startsWith('daycomment_'); }
   function isAuthorColorEntry(e) { return String(e && e.id || '').startsWith(AUTHOR_COLOR_PREFIX); }
   function isEntryBorderEntry(e) { return String(e && e.id || '').startsWith('entryborder_'); }
-  function isMetaEntry(e) { return isDayCommentEntry(e) || isAuthorColorEntry(e) || isEntryBorderEntry(e); }
+  function isSeriesStopEntry(e) { return String(e && e.id || '').startsWith('seriesstop_'); }
+  function isMetaEntry(e) { return isDayCommentEntry(e) || isAuthorColorEntry(e) || isEntryBorderEntry(e) || isSeriesStopEntry(e); }
+  function seriesStopId(seriesId) { return 'seriesstop_' + encodeURIComponent(String(seriesId || '')); }
+  function isSeriesStopped(seriesId) { return entries.some((e) => e.id === seriesStopId(seriesId) && !e.deleted); }
+  // Marker that says: the user cancelled/removed the tail of this series on
+  // purpose — auto-generation must not bring the occurrences back.
+  function setSeriesStopped(seriesId, stopped) {
+    const id = seriesStopId(seriesId);
+    const now = new Date().toISOString();
+    const existing = entries.find((e) => e.id === id);
+    if (stopped) {
+      if (existing && !existing.deleted) return;
+      const rec = normalizeEntry({ id, date: '', time: '00:00', info: '1', type: 'task', color: '#94a3b8', updatedAt: now, deleted: false, sourceDevice: '', syncStatus: 'pending', lastError: '', status: 'active', seriesId: '', recurrence: '', repeatTotal: '', repeatRemaining: '', movedToId: '' });
+      if (existing) Object.assign(existing, rec); else entries.push(rec);
+      enqueue({ op: 'upsert', id, entry: exportEntry(rec), updatedAt: now });
+    } else if (existing && !existing.deleted) {
+      touch(existing, now, { deleted: true });
+    }
+  }
   function entryBorderEntryId(entryId) { return 'entryborder_' + encodeURIComponent(String(entryId || '')); }
   function getEntryBorderOverride(entryId) {
     const id = entryBorderEntryId(entryId);
@@ -414,6 +432,10 @@
     }
 
     if (action === "delete") {
+      if (isSeriesEntry(entry) && futureSeriesEntries(entry, false).length > 0) {
+        openActionDialog("delete", entry);
+        return;
+      }
       const label = entry.info.length > 40 ? entry.info.slice(0, 40) + "…" : entry.info;
       if (!confirm(`Удалить запись "${label}"?`)) return;
       applyStatusChange(entry, "deleted", { now: new Date().toISOString(), scope: "single" });
@@ -492,6 +514,10 @@
       actionDialogTitle.textContent = "Редактирование";
       actionDialogDesc.textContent = "Редактировать только эту запись или все последующие?";
       actionDialogSubmit.textContent = "Продолжить";
+    } else if (action === "delete") {
+      actionDialogTitle.textContent = "Удаление";
+      actionDialogDesc.textContent = "Удалить только эту запись или эту и все последующие?";
+      actionDialogSubmit.textContent = "Удалить";
     }
 
     actionDialog.classList.remove("hidden");
@@ -530,6 +556,14 @@
 
     const scope = isSeriesEntry(entry) ? getDialogScope() : "single";
     const now = new Date().toISOString();
+
+    if (action === "delete") {
+      applyStatusChange(entry, "deleted", { now, scope });
+      showToast(scope === "future" ? "Запись и все последующие удалены." : "Запись удалена.");
+      if (entryId.value === id) resetForm();
+      closeActionDialog();
+      return;
+    }
 
     if (action === "cancel") {
       const nextStatus = entry.status === "cancelled" ? "active" : "cancelled";
@@ -596,6 +630,13 @@
   function applyStatusChange(entry, status, opts) {
     const now = opts.now;
     const scope = opts.scope;
+    if (scope === 'future') {
+      // A future-scope cancel/remove stops the series: remember it so
+      // auto-generation does not recreate the removed occurrences.
+      const sid = entry.seriesId || entry.id;
+      if (status === 'cancelled' || status === 'deleted') setSeriesStopped(sid, true);
+      if (status === 'active') setSeriesStopped(sid, false);
+    }
     const targets = scope === 'future' ? futureSeriesEntries(entry, true) : [entry];
     for (const t of targets) {
       if (status === 'deleted') {
@@ -661,18 +702,22 @@
     const count = opts.count; // "" = infinite
     const recurrence = ["daily","weekly","monthly"].includes(opts.recurrence) ? opts.recurrence : "weekly";
     const seriesId = entry.seriesId || entry.id;
+    // Re-defining the series re-enables auto-generation.
+    setSeriesStopped(seriesId, false);
     touch(entry, now, { seriesId, recurrence, repeatTotal: count, repeatRemaining: count === "" ? "" : Math.max(0, count - 1), status: "active" });
     // remove future auto/series entries beyond what we need for clean reset
     const existing = entries.filter((e) => e.seriesId === seriesId && !e.deleted).sort(compareEntries);
     if (count === "") {
+      const today = localDateValue(new Date());
       for (const e of existing) {
         if (e.id === entry.id) continue;
-        if ((e.date + "T" + e.time) > (entry.date + "T" + entry.time)) {
+        // Reset only FUTURE occurrences — past ones are history and stay.
+        if (e.date > today && (e.date + "T" + e.time) > (entry.date + "T" + entry.time)) {
           e.deleted = true; e.updatedAt = now; e.syncStatus = "pending"; e.lastError = "";
           enqueue({ op: "delete", id: e.id, entry: exportEntry(e), updatedAt: now });
         }
       }
-      ensureNextAutoOccurrence(entry, now);
+      ensureNextAutoOccurrence(entry, now, { resurrect: true });
     } else {
       const total = Number(count);
       // Exact pattern from the clicked entry: base + 1 .. total-1 steps.
@@ -711,9 +756,11 @@
     return -1;
   }
 
-  function ensureNextAutoOccurrence(entry, now) {
+  function ensureNextAutoOccurrence(entry, now, opts) {
+    const resurrect = Boolean(opts && opts.resurrect);
     if (!entry.recurrence || entry.repeatTotal !== "") return;
     const seriesId = entry.seriesId || entry.id;
+    if (isSeriesStopped(seriesId)) return;
     const series = entries.filter((e) => !e.deleted && e.seriesId === seriesId && e.status !== "cancelled").sort(compareEntries);
     if (!series.length) return;
 
@@ -744,15 +791,43 @@
     while (ahead < AUTO_OCCURRENCES_AHEAD && guard++ < 1000) {
       const nextDate = addRecurrenceISO(cursor, genRec, 1);
       cursor = nextDate;
-      // One occurrence per date per series: a date-based check (not time) also
-      // blocks duplicates created from stale snapshots on other devices.
-      const exists = entries.some((e) => !e.deleted && e.seriesId === seriesId && e.date === nextDate);
-      if (exists) continue;
+      // Any row at this date — alive, cancelled or tombstoned — blocks
+      // regeneration. This is what makes a single cancel/delete stick instead
+      // of being recreated by the "4 ahead" auto-generation.
+      const atDate = entries.filter((e) => e.seriesId === seriesId && e.date === nextDate);
+      if (!resurrect) {
+        if (atDate.length) continue;
+      } else {
+        // "Повторение" re-definition: revive cancelled/deleted rows on the
+        // pattern dates instead of creating duplicates next to them.
+        if (atDate.some((e) => !e.deleted && e.status !== "cancelled")) continue;
+        const dead = atDate.find((e) => e.deleted || e.status === "cancelled");
+        if (dead) {
+          Object.assign(dead, { deleted: false, status: "active", info: template.info, time: template.time, type: template.type, color: template.color, updatedAt: now, syncStatus: "pending", lastError: "", movedToId: "", sourceDevice: template.sourceDevice, recurrence: template.recurrence, repeatTotal: "", repeatRemaining: "" });
+          enqueue({ op: "upsert", id: dead.id, entry: exportEntry(dead), updatedAt: now });
+          ahead += 1;
+          continue;
+        }
+      }
       const n = normalizeEntry({ ...template, id: makeId(), date: nextDate, updatedAt: now, deleted:false, syncStatus:"pending", lastError:"", status:"active", movedToId:"", repeatTotal:"", repeatRemaining:"" });
       entries.push(n);
       series.push(n);
       ahead += 1;
       enqueue({ op: "upsert", id: n.id, entry: exportEntry(n), updatedAt: now });
+    }
+
+    if (resurrect) {
+      // Revive remaining FUTURE pattern tombstones beyond the quota window so
+      // a re-defined series has no holes on its own dates. The past is never
+      // touched here: past tombstones may be the user's deliberate deletions.
+      const today = localDateValue(new Date());
+      for (const e of entries) {
+        if (e.seriesId !== seriesId || !e.deleted || e.date <= today) continue;
+        if (occurrenceIndex(entry, e) < 0) continue;
+        if (entries.some((x) => x.seriesId === seriesId && x.date === e.date && !x.deleted && x.status !== "cancelled")) continue;
+        Object.assign(e, { deleted: false, status: "active", info: template.info, time: template.time, type: template.type, color: template.color, updatedAt: now, syncStatus: "pending", lastError: "", movedToId: "", sourceDevice: template.sourceDevice, recurrence: template.recurrence, repeatTotal: "", repeatRemaining: "" });
+        enqueue({ op: "upsert", id: e.id, entry: exportEntry(e), updatedAt: now });
+      }
     }
   }
   function cloneAsNew(entry, date, time, now) {
@@ -1214,8 +1289,8 @@
       const stillPending = outbox.some((o) => o.id === e.id);
       if (!stillPending) { e.syncStatus = 'synced'; e.lastError = ''; }
     }
-    // Remove deleted entries that are fully synced.
-    entries = entries.filter((e) => !(e.deleted && !outbox.some((o) => o.id === e.id)));
+    // NOTE: deleted entries are intentionally kept locally — their tombstones
+    // tell auto-generation "this occurrence was removed on purpose".
     persist();
   }
 
@@ -1243,7 +1318,8 @@
       }
     }
     entries = Array.from(byId.values());
-    entries = entries.filter((e) => !e.deleted || outbox.some((o) => o.id === e.id));
+    // Deleted rows (tombstones) are kept: they block auto-regeneration of
+    // occurrences the user cancelled or deleted.
     applyAuthorColorsFromEntries();
     refreshAuthorDatalist();
     ensureAutoRecurrences();
