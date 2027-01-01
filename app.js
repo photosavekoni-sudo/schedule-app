@@ -545,9 +545,26 @@
       const raw = actionRepeatInput.value.trim();
       const count = raw === "" ? "" : parseInt(raw, 10);
       if (count !== "" && (!Number.isFinite(count) || count < 0)) { showToast("Введите число 0 или больше."); return; }
-      setupRecurrence(entry, { count, now, recurrence: actionRepeatUnitInput.value || "weekly" });
-      showToast("Повторение настроено.");
-      actionDialogState = null; actionDialog.classList.add("hidden");
+      const recurrence = actionRepeatUnitInput.value || "weekly";
+      const applyRepeat = () => {
+        // Re-find after the pull: the merge replaces entry objects, and the
+        // fresh snapshot contains occurrences created by other devices.
+        const fresh = entries.find((x) => x.id === id && !x.deleted);
+        if (!fresh) { closeActionDialog(); return; }
+        setupRecurrence(fresh, { count, now: new Date().toISOString(), recurrence });
+        showToast("Повторение настроено.");
+        closeActionDialog();
+      };
+      // Repeat only from fresh data: a stale local snapshot made the "has
+      // occurrence" check miss entries another device already created (duplicates).
+      if (navigator.onLine) {
+        syncNow({ silent: true }).then((ok) => {
+          if (ok) applyRepeat();
+          else showToast("Не удалось синхронизироваться — повторение не создано. Попробуйте ещё раз.");
+        });
+      } else {
+        applyRepeat();
+      }
       return;
     }
   }
@@ -647,24 +664,30 @@
       ensureNextAutoOccurrence(entry, now);
     } else {
       const total = Number(count);
+      // Exact pattern from the clicked entry: base + 1 .. total-1 steps.
+      const desiredDates = new Set();
+      for (let i = 0; i < total; i++) desiredDates.add(addRecurrenceISO(entry.date, recurrence, i));
       for (let i = 1; i < total; i++) {
         const d = addRecurrenceISO(entry.date, recurrence, i);
-        const has = existing.some((e) => !e.deleted && e.date === d && e.time === entry.time);
+        // date-based check: a same-date copy with a different time is still a duplicate
+        const has = existing.some((e) => !e.deleted && e.date === d);
         if (!has) {
           const n = normalizeEntry({ ...entry, id: makeId(), date: d, time: entry.time, updatedAt: now, deleted:false, syncStatus:"pending", lastError:"", seriesId, recurrence, repeatTotal: total, repeatRemaining: Math.max(0, total - i - 1), status:"active", movedToId:"" });
           entries.push(n);
           enqueue({ op: "upsert", id: n.id, entry: exportEntry(n), updatedAt: now });
         }
       }
-      // trim extra future occurrences
+      // Trim: remove FUTURE series entries outside the desired pattern (old
+      // leftovers, over-count copies) and refresh the rest. Never touch the past.
       for (const e of existing) {
         if (e.id === entry.id || e.deleted) continue;
-        const idx = occurrenceIndex(entry, e);
-        if (idx >= total) {
+        if ((e.date + "T" + e.time) <= (entry.date + "T" + entry.time)) continue;
+        if (!desiredDates.has(e.date)) {
           e.deleted = true; e.updatedAt = now; e.syncStatus = "pending"; e.lastError = "";
           enqueue({ op: "delete", id: e.id, entry: exportEntry(e), updatedAt: now });
-        } else if (idx > 0) {
-          touch(e, now, { recurrence, repeatTotal: total, repeatRemaining: Math.max(0, total - idx - 1), seriesId });
+        } else {
+          const idx = occurrenceIndex(entry, e);
+          touch(e, now, { recurrence, repeatTotal: total, repeatRemaining: Math.max(0, total - Math.max(idx, 0) - 1), seriesId, time: entry.time });
         }
       }
     }
@@ -692,13 +715,23 @@
     if (ahead >= AUTO_OCCURRENCES_AHEAD) return;
 
     let cursor = series[series.length - 1].date;
-    if (cursor < anchor) cursor = anchor;
+    const genRec = series[series.length - 1].recurrence || entry.recurrence;
+    // Advance along the SERIES PATTERN (never jump to "today"): clamping the
+    // cursor to today made a weekly-Monday series generate on weekdays.
+    if (cursor < anchor) {
+      let g2 = 0;
+      while (g2++ < 2000) {
+        const nxt = addRecurrenceISO(cursor, genRec, 1);
+        if (nxt > anchor) break;
+        cursor = nxt;
+      }
+    }
     // Generate new occurrences from the LATEST series entry so content edits
     // ("this and subsequent") flow into future auto-generated occurrences.
     const template = series[series.length - 1];
     let guard = 0;
     while (ahead < AUTO_OCCURRENCES_AHEAD && guard++ < 1000) {
-      const nextDate = addRecurrenceISO(cursor, template.recurrence || entry.recurrence, 1);
+      const nextDate = addRecurrenceISO(cursor, genRec, 1);
       cursor = nextDate;
       // One occurrence per date per series: a date-based check (not time) also
       // blocks duplicates created from stale snapshots on other devices.
