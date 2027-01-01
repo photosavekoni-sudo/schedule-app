@@ -40,6 +40,7 @@
   const authorColorInput = $('authorColorInput');
   const authorColorOnce = $('authorColorOnce');
   const themeToggle = $('themeToggle');
+  const viewToggle = $('viewToggle');
   const authorList = $('authorList');
   const panelSchedule = $('panelSchedule');
   const panelEntry = $('panelEntry');
@@ -86,6 +87,7 @@
   function init() {
     normalizeState();
     applyTheme(settings.theme);
+    applyViewMode();
     bindEvents();
     initSnow();
     setDefaultDateTime();
@@ -186,6 +188,14 @@
     }
 
     syncBtn.addEventListener('click', () => syncNow());
+    if (viewToggle) {
+      viewToggle.addEventListener('click', () => {
+        settings.viewMode = settings.viewMode === 'minimal' ? '' : 'minimal';
+        persist();
+        applyViewMode();
+        render();
+      });
+    }
     if (themeToggle) {
       themeToggle.addEventListener('click', () => {
         const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
@@ -231,6 +241,7 @@
     if (typeof settings.authorColor !== 'string') settings.authorColor = '#94a3b8';
     if (!settings.authorColors || typeof settings.authorColors !== 'object') settings.authorColors = {};
     if (settings.theme !== 'dark' && settings.theme !== 'light') settings.theme = '';
+    if (settings.viewMode !== 'minimal') settings.viewMode = '';
     if (!meta || typeof meta !== 'object') meta = { lastSyncAt: '' };
     if (!dayMeta || typeof dayMeta !== 'object') dayMeta = {};
     entries = entries.filter(isValidEntry).map(normalizeEntry);
@@ -798,6 +809,15 @@
       section.className = 'day-group';
       section.dataset.date = date;
 
+      if (settings.viewMode === 'minimal') {
+        const mmHeader = document.createElement('div');
+        mmHeader.className = 'day-header';
+        mmHeader.innerHTML = `<div class="mm-day">${escapeHTML(formatDateLong(date))} ${escapeHTML(weekdayLabel(date))}</div>`;
+        section.append(mmHeader, renderMinimalList(filtered));
+        scheduleList.appendChild(section);
+        continue;
+      }
+
       const header = document.createElement('div');
       header.className = 'day-header';
       const filterOpts = ['<option value="">Все имена</option>'].concat(names.map(n => `<option value="${escapeAttr(n)}" ${n===metaDay.filterAuthor?'selected':''}>${escapeHTML(n)}</option>`)).join('');
@@ -1336,6 +1356,55 @@
       themeToggle.setAttribute('aria-label', label);
       themeToggle.title = label;
     }
+  }
+
+  // ---------- Minimalist view (viewing only) ----------
+  function applyViewMode() {
+    const minimal = settings.viewMode === 'minimal';
+    document.body.classList.toggle('minimal-mode', minimal);
+    if (viewToggle) {
+      viewToggle.textContent = minimal ? 'Обычный' : 'Минимум';
+      viewToggle.setAttribute('aria-pressed', minimal ? 'true' : 'false');
+      viewToggle.classList.toggle('is-active', minimal);
+    }
+    if (minimal) {
+      // Viewing only: leave the form tab and drop any active search.
+      if (activeTab === 'entry') setActiveTab('schedule', { skipScroll: true });
+      if (searchInput.value) searchInput.value = '';
+      searchBar.classList.add('hidden');
+      searchToggle.classList.remove('is-active');
+      searchToggle.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function formatDateLong(isoDate) {
+    const dt = new Date(isoDate + 'T00:00:00');
+    if (Number.isNaN(dt.getTime())) return isoDate || '';
+    return dt.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+  }
+
+  function isNearWhite(hex) {
+    const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
+    if (!m) return false;
+    const v = parseInt(m[1], 16);
+    const r = (v >> 16) & 255, g = (v >> 8) & 255, b = v & 255;
+    return (r * 299 + g * 587 + b * 114) / 1000 > 225;
+  }
+
+  // One line per entry: "12.00 Инфо", text colored with the entry's outline
+  // color (author colour ring) exactly as in the normal view.
+  function renderMinimalList(items) {
+    const ul = document.createElement('ul');
+    ul.className = 'mm-list';
+    for (const e of items.slice().sort(compareEntries)) {
+      const li = document.createElement('li');
+      li.className = 'mm-line' + ((e.status || 'active') !== 'active' ? ' mm-inactive' : '');
+      const ring = getEntryBorderOverride(e.id) || getAuthorColor(e.sourceDevice);
+      if (ring && !isNearWhite(ring)) li.style.color = ring;
+      li.textContent = String(e.time || '').replace(':', '.') + ' ' + e.info;
+      ul.appendChild(li);
+    }
+    return ul;
   }
 
   function initSnow() {

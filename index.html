@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
-  <link rel="stylesheet" href="styles.css?v=53">
+  <link rel="stylesheet" href="styles.css?v=54">
   <script>
     (function () {
       try {
@@ -58,6 +58,7 @@
             <h2 id="scheduleTitle">Лента расписания</h2>
           </div>
           <div class="toolbar">
+            <button id="viewToggle" class="ghost-btn" type="button" title="Минималистичный вид расписания (только просмотр)" aria-pressed="false">Минимум</button>
             <button id="searchToggle" class="icon-btn search-toggle" type="button" aria-label="Поиск по записи" aria-expanded="false" aria-controls="searchBar" title="Поиск">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
             </button>
@@ -225,6 +226,6 @@
   <div id="snowLayer" class="snow-layer" aria-hidden="true"></div>
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="app.js?v=57" defer></script>
+  <script src="app.js?v=58" defer></script>
 </body>
 </html>
